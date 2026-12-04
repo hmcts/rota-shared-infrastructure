@@ -37,7 +37,6 @@ These databases are not yet production ready and may be recreated during this tr
 Review the Terraform plan before applying the database-name change; no data migration is included.
 Application connection settings and the published anonymisation package must also use `portaldb`.
 
-The database setup and local scripts follow `dev/PET-8240-database-users` (`4e2fdc5`).
 `postgres.tf` generates the owner/application credentials and Key Vault publishes
 `portal-owner-*`, `portal-user-*`, `optimiser-owner-*` and `optimiser-user-*` secrets.
 Terraform no longer runs database-user setup; publishing these credentials does not create
@@ -46,16 +45,12 @@ from `postgres-setup.tf` to `postgres.tf` keeps their Terraform addresses unchan
 
 The restore pipeline creates a missing owner role, grants it to the administrator, restores
 or resets the schema, then runs `scripts/database-setup/setup-database.sh` to apply passwords
-and application/group access. The local create/restore wrappers also invoke setup.
+and application/group access.
 For an initial production deployment, or database recreation outside this restore pipeline,
 run the shared setup script from an authorised agent using the target database administrator,
 owner/application credentials from Key Vault, and the appropriate group-access settings.
 Production is excluded from the anonymised restore pipeline. Reader and writer group access
 both remain enabled in this branch.
-
-The `scripts/database-local` wrappers create, restore and drop both databases for local development.
-They default to localhost and development credentials; the Azure pipeline supplies explicit
-credentials from the target environment's Key Vault instead.
 
 ## Producing an anonymised production database dump
 
@@ -312,14 +307,13 @@ Exit traps and a final `always()` task retry workload recovery after successful 
 The pipeline publishes `database-restore-<build>-<attempt>` containing the original settings and
 database progress markers, without credentials or database contents. Recovery errors fail the job.
 
-For an incomplete restore, repair/re-run the database work while the environment remains stopped.
-Once both databases are consistent, authenticate to the two clusters, set `KUBECONFIG`, and run:
+For an incomplete restore, leave workloads stopped and escalate to the platform team.
+Provide the environment, failed pipeline run and recovery artifact. An authorised operator must
+verify both databases are consistent and use the recovery record to resume workloads with an
+identity that can manage the restore lock and workloads in both clusters. This is not a
+developer-local operation. The pipeline recovery helper checks resource UIDs and lock ownership
+before restoring pending settings.
 
-```bash
-python3 scripts/restore-workloads.py resume /path/to/workloads.json
-```
-
-The command checks resource UIDs and the run's lock before restoring pending settings; it can be retried.
 For each owned cluster, recovery records `workloads_restored=true` locally and in its ConfigMap
 after workload/controller settings have been restored, or when shutdown never began. Only then
 does it delete the lock and save `resumed=true` locally.
